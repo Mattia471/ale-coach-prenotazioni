@@ -506,3 +506,15 @@ test('RC2 client feedback: only individual bookings, editable Virgin courses and
  assert.ok(app.includes('instagram.com/alecoach.pt/'));
  assert.ok(app.includes("await subscription.unsubscribe()"));
 });
+
+
+test('V1: WhatsApp coach available and personal data rights via email without JSON download',()=>{
+ const app=read('src/App.tsx'),lib=read('src/lib.ts'),legal=read('src/LegalPage.tsx');
+ assert.ok(app.includes('Contattami su WhatsApp'));
+ assert.ok(app.includes('Scrivi ad Ale su WhatsApp'));
+ assert.ok(lib.includes('https://wa.me/'));
+ assert.doesNotMatch(app,/exportMyData|Scarica una copia dei miei dati|ale-coach-dati-/);
+ assert.ok(app.includes('Chiedi accesso, rettifica o cancellazione dei tuoi dati'));
+ assert.ok(legal.includes('diritto alla portabilità'));
+ assert.doesNotMatch(legal,/area personale permette di esportare/);
+});
