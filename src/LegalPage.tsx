@@ -100,8 +100,8 @@ export default function LegalPage({kind,onNavigate}: {kind: DocumentType;onNavig
             La risposta è fornita di regola entro un mese, salve le proroghe dell'art. 12 GDPR.
             Resta il diritto di proporre reclamo al
             <a href="https://www.garanteprivacy.it/" target="_blank" rel="noopener noreferrer"> Garante per la protezione dei dati personali</a>.</p>
-          <p>L'area personale permette di esportare una copia dei principali dati visibili all'utente.
-            Questo strumento non sostituisce l'esercizio completo dei diritti GDPR.</p>
+          <p>Per ottenere una copia dei dati personali o esercitare il diritto alla portabilità, ove applicabile,
+            contattare il titolare all'indirizzo <a href={'mailto:'+email}>{email}</a>.</p>
         </section>
       </>}
       {kind === 'termini' && <>
