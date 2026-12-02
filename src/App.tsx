@@ -377,33 +377,6 @@ function App(){
   setBusy(true);const {error}=await supabase.from('profiles').update(patch).eq('id',profile.id);setBusy(false);
   if(error){submitMsg(error.message,'error');return}setProfile({...profile,...patch});submitMsg('Profilo aggiornato');
  };
- const exportMyData=async()=>{
-  if(!profile||!supabase){submitMsg('L’esportazione dati è disponibile solo con un account reale.','info');return}
-  setBusy(true);
-  try{
-   const [p,b,w,n,devices]=await Promise.all([
-    supabase.from('profiles').select('*').eq('id',profile.id),
-    supabase.from('bookings').select('*').eq('client_id',profile.id),
-    supabase.from('wallet_credits').select('*').eq('client_id',profile.id),
-    supabase.from('notifications').select('*').eq('recipient_id',profile.id),
-    supabase.from('push_subscriptions').select('id,endpoint,created_at').eq('user_id',profile.id),
-   ]);
-   for(const result of [p,b,w,n,devices])if(result.error)throw result.error;
-   const json=JSON.stringify({
-    esportato_il:new Date().toISOString(),
-    titolare:legal.controllerName||'Ale Coach',
-    nota:'Copia dei principali dati presenti in app. Per una richiesta completa ex art. 15 GDPR contatta il titolare.',
-    profilo:p.data,prenotazioni:b.data,pacchetti_e_crediti:w.data,
-    notifiche:n.data,dispositivi_push:devices.data,
-   },null,2);
-   const url=URL.createObjectURL(new Blob([json],{type:'application/json;charset=utf-8'}));
-   const link=document.createElement('a');
-   link.href=url;link.download=`ale-coach-dati-${new Date().toISOString().slice(0,10)}.json`;
-   document.body.append(link);link.click();link.remove();
-   window.setTimeout(()=>URL.revokeObjectURL(url),5000);
-   submitMsg('Esportazione completata: conserva il file in un luogo sicuro.');
-  }catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
- };
  const saveBooking=async()=>{
   if(!profile||!selected)return;
   if(!profile.virgin_member){submitMsg('Serve l’iscrizione a Virgin Active.','error');return}
@@ -906,7 +879,7 @@ function App(){
      </div>
      <Title eyebrow="TUTTE LE PRENOTAZIONI" sub="Richieste, conferme e pagamenti in un posto solo.">LE MIE LEZIONI</Title>{myBookings.length===0?<Empty title="Ancora nessuna lezione" desc="Prenota il primo appuntamento e inizia il tuo percorso."/>:<>{activeMyBookings.length===0?<Empty title="Nessuna lezione attiva" desc="Le prenotazioni precedenti sono nello storico."/>:<div className="booking-list">{activeMyBookings.map(renderClientBooking)}</div>}{archivedMyBookings.length>0&&<div className="rc2-history"><button type="button" className="rc2-history-toggle" aria-expanded={historyOpen} onClick={()=>{setHistoryOpen(v=>!v);setFocusedBookingId(null)}}>Storico · {archivedMyBookings.length} lezioni <ChevronRight size={18}/></button>{historyOpen&&<div className="booking-list">{archivedMyBookings.map(renderClientBooking)}</div>}</div>}</>}</section>}
    {clientTab==='messages'&&<section><Title eyebrow="TUTTI GLI AGGIORNAMENTI">NOTIFICHE</Title><div className="row-end"><Button variant="outline" onClick={()=>void subscribePush()}><Bell size={15}/>{pushEnabled?'Push abilitate':'Attiva notifiche push'}</Button></div>{noticeControls}{noticeList}</section>}
-    {clientTab==='profile'&&<section><Title eyebrow="IL TUO ACCOUNT">PROFILO</Title><div className="profile-card"><div className="large-avatar">{profile.full_name.charAt(0)}</div><h3>{profile.full_name}</h3><p>{profile.email}</p><div className="field"><span>Nome completo</span><input defaultValue={profile.full_name} onBlur={e=>{if(e.target.value!==profile.full_name)void changeProfile({full_name:e.target.value})}}/></div><div className="field"><span>Telefono</span><input type="tel" defaultValue={profile.phone} onBlur={e=>{if(e.target.value!==profile.phone)void changeProfile({phone:e.target.value})}}/></div><label className="check-row virgin-profile"><input type="checkbox" checked={profile.virgin_member} onChange={e=>void changeProfile({virgin_member:e.target.checked})}/><span>Iscritto a Virgin Active</span></label><div className="permission-line"><div><b>Pagamento in presenza</b><span>{profile.allow_in_person?'Abilitato dal coach':'Non abilitato: anticipo online obbligatorio'}</span></div><span className={`permission-dot ${profile.allow_in_person?'on':''}`}/></div><Button variant="outline" onClick={()=>void subscribePush()}><Bell size={17}/> {pushEnabled?'Notifiche push abilitate':'Abilita notifiche push'}</Button><Button variant="outline" onClick={()=>void exportMyData()} disabled={busy}>Scarica una copia dei miei dati (JSON)</Button>
+    {clientTab==='profile'&&<section><Title eyebrow="IL TUO ACCOUNT">PROFILO</Title><div className="profile-card"><div className="large-avatar">{profile.full_name.charAt(0)}</div><h3>{profile.full_name}</h3><p>{profile.email}</p><div className="field"><span>Nome completo</span><input defaultValue={profile.full_name} onBlur={e=>{if(e.target.value!==profile.full_name)void changeProfile({full_name:e.target.value})}}/></div><div className="field"><span>Telefono</span><input type="tel" defaultValue={profile.phone} onBlur={e=>{if(e.target.value!==profile.phone)void changeProfile({phone:e.target.value})}}/></div><label className="check-row virgin-profile"><input type="checkbox" checked={profile.virgin_member} onChange={e=>void changeProfile({virgin_member:e.target.checked})}/><span>Iscritto a Virgin Active</span></label><div className="permission-line"><div><b>Pagamento in presenza</b><span>{profile.allow_in_person?'Abilitato dal coach':'Non abilitato: anticipo online obbligatorio'}</span></div><span className={`permission-dot ${profile.allow_in_person?'on':''}`}/></div><Button variant="outline" onClick={()=>void subscribePush()}><Bell size={17}/> {pushEnabled?'Notifiche push abilitate':'Abilita notifiche push'}</Button>
      {legal.contactEmail&&<a className="privacy-request" href={`mailto:${legal.contactEmail}?subject=Richiesta%20accesso%20o%20cancellazione%20dati%20Ale%20Coach`}>Chiedi accesso, rettifica o cancellazione dei tuoi dati</a>}
      <div className="rc2-profile-legal"><h3>Informazioni e contatti</h3><a href={legalPaths.privacy} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('privacy');window.scrollTo(0,0)}}>Privacy</a><a href={legalPaths.terms} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('termini');window.scrollTo(0,0)}}>Condizioni</a><a href={legalPaths.cookies} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('cookie');window.scrollTo(0,0)}}>Cookie</a><a href={legalPaths.withdrawal} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('recesso');window.scrollTo(0,0)}}>Recesso</a><a href="https://www.instagram.com/alecoach.pt/" target="_blank" rel="noopener noreferrer"><Instagram size={16}/> Instagram</a>{whatsappLink("Ciao Ale, vorrei informazioni sulle lezioni!")&&<a href={whatsappLink("Ciao Ale, vorrei informazioni sulle lezioni!")!} target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/> Contattami su WhatsApp</a>}</div><Button variant="quiet" onClick={()=>void logout()}><LogOut size={17}/> Esci</Button></div></section>}
    </>}
