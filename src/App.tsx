@@ -116,6 +116,9 @@ function App(){
  const [user,setUser]=useState<User|null>(null);
  const [profile,setProfile]=useState<Profile|null>(null);
  const [busy,setBusy]=useState(false);
+ const [checkoutLoading,setCheckoutLoading]=useState(false);
+ const [checkoutUrl,setCheckoutUrl]=useState<string|null>(null);
+ const checkoutAttempt=useRef<{createdBooking:boolean}|null>(null);
  const [booting,setBooting]=useState(ready);
  const [message,setMessage]=useState<{mode:'ok'|'error'|'info';text:string}|null>(null);
  useEffect(()=>{
@@ -245,7 +248,7 @@ function App(){
   if(payment==='authorized'){
    setScreen(profile.role==='coach'?'coach':'client');
    setClientTab('bookings');
-   submitMsg('Stripe ha ricevuto la tua autorizzazione di prova. La richiesta arriverà ad Ale dopo la verifica del webhook; nessun importo è stato incassato.','info');
+   submitMsg('Stripe ha ricevuto la tua autorizzazione. La richiesta arriverà ad Ale dopo la verifica del webhook; nessun importo è stato incassato.','info');
    void refresh();
    const timer=window.setInterval(()=>void refresh(),3000);
    const stop=window.setTimeout(()=>window.clearInterval(timer),30000);
@@ -355,6 +358,24 @@ function App(){
  };
  const beginBooking=(s:Service)=>{if(s.id!=='single'){submitMsg('Questo servizio non è prenotabile online.','info');return}pendingAction.current=s.id;setSelectedService(s);setStep(s.kind==='free'?'when':'details');setSelectedDay('');setSelectedHour(null);setHoldUntil(null);setSelectedMode('online');setSelectedVenue('talenti');setVenuePreference('indifferente');setBookingDetails({});setTermsOk(false);setPromoInput(attrib.current.code===promo?promo:'');if(!profile){setScreen('auth');setAuthMode('signin')}};
  const finishWizard=()=>{setSelectedService(null);setHoldUntil(null);setStep('details');setClientTab('bookings');void refresh()};
+ const startStripeCheckout=()=>{
+  if(busy||checkoutAttempt.current)return false;
+  checkoutAttempt.current={createdBooking:false};setCheckoutUrl(null);setCheckoutLoading(true);setBusy(true);return true;
+ };
+ const stopStripeCheckout=()=>{checkoutAttempt.current=null;setCheckoutUrl(null);setCheckoutLoading(false);setBusy(false)};
+ const launchStripeCheckout=(url:unknown)=>{
+  if(typeof url!=='string'||!url.startsWith('https://checkout.stripe.com/'))throw Error('URL checkout non attendibile');
+  setCheckoutUrl(url);location.assign(url);
+ };
+ useEffect(()=>{
+  // Tornando indietro da Stripe, Safari può ripristinare questa pagina dalla bfcache.
+  const restoreCheckout=(event:PageTransitionEvent)=>{
+   if(!event.persisted||!checkoutAttempt.current)return;
+   if(checkoutAttempt.current.createdBooking){setSelectedService(null);setHoldUntil(null);setStep('details');setClientTab('bookings')}
+   checkoutAttempt.current=null;setCheckoutUrl(null);setCheckoutLoading(false);setBusy(false);void refresh();
+  };
+  window.addEventListener('pageshow',restoreCheckout);return()=>window.removeEventListener('pageshow',restoreCheckout);
+ },[refresh]);
  const releaseHold=()=>{setHoldUntil(null);if(supabase&&profile)void supabase.rpc('release_slot_hold_v2')};
  const chooseSlot=async(slot:{start_minute:number;venue_id:string})=>{
   if(!selectedService)return;
@@ -378,7 +399,7 @@ function App(){
   if(error){submitMsg(error.message,'error');return}setProfile({...profile,...patch});submitMsg('Profilo aggiornato');
  };
  const saveBooking=async()=>{
-  if(!profile||!selected)return;
+  if(busy||Boolean(checkoutAttempt.current)||!profile||!selected)return;
   if(!profile.virgin_member){submitMsg('Serve l’iscrizione a Virgin Active.','error');return}
   if(selected.kind!=='quote'&&(!selectedDay||selectedHour===null)){submitMsg('Seleziona giorno e orario.','error');return}
   if(selected.id==='couple'&&!bookingDetails.partner?.trim()){submitMsg('Inserisci il nome del partner.','error');return}
@@ -387,27 +408,32 @@ function App(){
   if(!termsOk){submitMsg('Accetta le condizioni di prenotazione.','error');return}
   if(blockUnreviewedLegal){submitMsg('Prenotazioni non attive: informative legali non ancora approvate.','error');return}
   if(!supabase)return;
-  setBusy(true);
+  const onlineCheckout=selected.kind==='paid'&&selectedMode==='online';
+  if(onlineCheckout){if(!startStripeCheckout())return}else setBusy(true);
+  let leavingForStripe=false;
   try{
    const details={...bookingDetails};
    const {data:bookingId,error}=await supabase.rpc('create_booking_v2',{p_service_id:selected.id,p_venue_id:selectedVenue,p_day:selected.kind==='quote'?null:selectedDay,p_start_minute:selected.kind==='quote'?null:selectedHour,p_details:details,p_payment_mode:selected.kind==='free'||selected.kind==='quote'?'none':selectedMode,p_code:promoInput.toUpperCase().trim()||null,p_source:attrib.current.source,p_referral:attrib.current.referral||null});
    if(error)throw error;
-   if(selected.kind==='paid'&&selectedMode==='online'){
+   if(onlineCheckout){
     if(!bookingId)throw new Error('Prenotazione non registrata');
-    finishWizard();
+    if(checkoutAttempt.current)checkoutAttempt.current.createdBooking=true;
     // Il coach NON vede la richiesta finche' Stripe non conferma la carta.
     const {data:checkout,error:checkoutError}=await supabase.functions.invoke('create-checkout',{
      body:{bookingId}
     });
     if(checkoutError||!checkout?.url)
      throw new Error(checkout?.error||checkoutError?.message||'Autorizzazione non disponibile: apri Prenotazioni per riprovare.');
-    if(!String(checkout.url).startsWith('https://checkout.stripe.com/'))
-     throw new Error('URL checkout non attendibile');
-    location.assign(checkout.url);
+    launchStripeCheckout(checkout.url);
+    leavingForStripe=true;
     return;
    }
    submitMsg('Richiesta inviata. Ale riceverà una notifica e potrà approvarla.');finishWizard();
-  }catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
+  }catch(e){
+   // Se esiste già una prenotazione, riprendila dalle lezioni invece di duplicarla.
+   if(onlineCheckout&&checkoutAttempt.current?.createdBooking)finishWizard();
+   submitMsg(errorText(e),'error');
+  }finally{if(!leavingForStripe){if(onlineCheckout)stopStripeCheckout();else setBusy(false)}}
  };
  const coachAction=async(b:Booking,action:'approve'|'reject'|'quote')=>{
   setBusy(true);
@@ -446,14 +472,16 @@ function App(){
   if(p.type==='subscription'){submitMsg('Gli abbonamenti mensili non sono acquistabili nella versione attuale.','info');return}
   if(!profile.virgin_member){submitMsg('Conferma prima l’iscrizione Virgin Active nel tuo profilo.','error');return}
   if(!supabase){submitMsg('Checkout non disponibile: Stripe non è ancora configurato.','info');return}
-  setBusy(true);
-  try{const {data,error}=await supabase.functions.invoke('create-checkout',{body:{packageId:p.id}});if(error||!data?.url)throw Error(data?.error||error?.message||'Checkout non disponibile');location.assign(data.url)}catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
+  if(!startStripeCheckout())return;
+  let leavingForStripe=false;
+  try{const {data,error}=await supabase.functions.invoke('create-checkout',{body:{packageId:p.id}});if(error||!data?.url)throw Error(data?.error||error?.message||'Checkout non disponibile');launchStripeCheckout(data.url);leavingForStripe=true}catch(e){submitMsg(errorText(e),'error')}finally{if(!leavingForStripe)stopStripeCheckout()}
  };
  const payBooking=async(b:Booking)=>{
   if(blockUnreviewedLegal){submitMsg('Pagamenti non attivi: informative legali non ancora approvate.','error');return}
   if(!supabase){submitMsg('Checkout non disponibile: Stripe non è ancora configurato.','info');return}
-  setBusy(true);
-  try{const {data,error}=await supabase.functions.invoke('create-checkout',{body:{bookingId:b.id}});if(error)throw error;if(!data?.url||!String(data.url).startsWith('https://checkout.stripe.com/'))throw Error(data?.error||'Checkout non configurato');location.assign(data.url)}catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
+  if(!startStripeCheckout())return;
+  let leavingForStripe=false;
+  try{const {data,error}=await supabase.functions.invoke('create-checkout',{body:{bookingId:b.id}});if(error)throw error;if(!data?.url)throw Error(data?.error||'Checkout non configurato');launchStripeCheckout(data.url);leavingForStripe=true}catch(e){submitMsg(errorText(e),'error')}finally{if(!leavingForStripe)stopStripeCheckout()}
  };
  const cancelBooking=async(b:Booking)=>{
   const late=Boolean(b.starts_at&&new Date(b.starts_at).getTime()-Date.now()<24*3600000);
@@ -776,11 +804,11 @@ function App(){
  const coachNav:{id:CoachTab;label:string}[]=[{id:'overview',label:'Riepilogo'},{id:'agenda',label:'Agenda'},{id:'clients',label:'Clienti'},{id:'more',label:'Gestione'}];
  const managementTabs:{id:CoachTab;label:string}[]=[{id:'requests',label:'Richieste'},{id:'hours',label:'Orari'},{id:'services',label:'Servizi'},{id:'history',label:'Storico'},{id:'marketing',label:'Marketing'},{id:'messages',label:'Notifiche'}];
  const inManage=!['overview','agenda','clients'].includes(coachTab);
- const renderClientBooking=(b:Booking)=>{const s=services.find(x=>x.id===b.service_id);return <article key={b.id} id={`booking-${b.id}`} className={`booking-card ${isArchivedBooking(b)?'rc2-booking-archived':b.status==='confirmed'?'rc2-booking-confirmed':''} ${focusedBookingId===b.id?'booking-focused':''}`}><div className="booking-head"><h3>{s?.name||legacyServiceNames[b.service_id]||b.service_id}</h3><Status status={b.status}/></div>{b.starts_at?<div className="booking-meta"><CalendarDays size={16}/>{dateLabel(b.starts_at)} · {timeLabel(b.starts_at)} <span>·</span>{venues.find(v=>v.id===b.venue_id)?.name}</div>:<p className="small-muted">Da concordare con il coach</p>}<div className="booking-total"><span>{b.payment_mode==='in_person'?'Pagamento in palestra':b.payment_mode==='credit'?'Credito pacchetto':b.payment_mode==='none'?'Senza pagamento':'Pagamento online'}</span><b>{b.amount_cents?currency(b.amount_cents):b.status==='quoted'?'Da definire':'Gratis'}</b></div>{b.status==='authorizing'&&<p className="small-muted">La richiesta non è stata ancora inviata ad Ale. Completa l'autorizzazione della carta su Stripe entro {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='authorizing'&&<Button onClick={()=>void payBooking(b)} disabled={busy||blockUnreviewedLegal}><CreditCard size={16}/> {blockUnreviewedLegal?'PAGAMENTO NON ATTIVO':'AUTORIZZA LA CARTA'}</Button>}{b.status==='pending'&&b.payment_mode==='online'&&b.payment_status==='unpaid'&&<><p className="small-muted">Per inoltrare questa vecchia richiesta è necessaria la preautorizzazione della carta.</p><Button onClick={()=>void payBooking(b)} disabled={busy||blockUnreviewedLegal}>{blockUnreviewedLegal?'PAGAMENTO NON ATTIVO':'AUTORIZZA LA CARTA'} <CreditCard size={16}/></Button></>}{b.status==='pending'&&b.payment_status==='authorized'&&<p className="good-note"><Check size={15}/> Carta autorizzata, nessun importo incassato. La richiesta ora è visibile ad Ale, che deve confermare entro {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='pending'&&b.payment_mode!=='online'&&<p className="small-muted">Ale deve ancora approvare questa richiesta. Scadenza: {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='processing'&&<p className="small-muted">Stripe sta completando l'operazione richiesta. L'importo non va considerato incassato finché lo stato non è confermato.</p>}{b.status==='awaiting_payment'&&<p className="small-muted">Richiesta precedente al nuovo flusso. Contatta Ale per completare la prenotazione.</p>}{b.status==='quoted'&&<p className="small-muted">Preventivo pronto. Contatta Ale per concordare l'autorizzazione dell'importo.</p>}{cancelAllowed(b)&&<button className="link-danger" onClick={()=>void cancelBooking(b)} >{b.payment_mode==='online'&&b.status==='confirmed'&&b.payment_status==='paid'&&b.starts_at&&new Date(b.starts_at).getTime()-Date.now()<24*3600000?'Disdici · rimborso 50%':'Disdici prenotazione'}</button>}{b.status==='confirmed'&&b.starts_at&&!cancelAllowed(b)&&<p className="footnote">{new Date(b.starts_at)<=new Date()?'Lezione iniziata: senza disdetta non sono previsti rimborso o restituzione del credito.':b.payment_mode==='in_person'&&b.payment_status==='paid'?'Pagamento in presenza già registrato: contatta il coach per la disdetta.':'Per informazioni sulla disdetta contatta il coach.'}</p>}{refundSummary(b)&&<p className="rc2-refund-note"><Wallet size={16}/> {refundSummary(b)}</p>}</article>};
+ const renderClientBooking=(b:Booking)=>{const s=services.find(x=>x.id===b.service_id);return <article key={b.id} id={`booking-${b.id}`} className={`booking-card ${isArchivedBooking(b)?'rc2-booking-archived':b.status==='confirmed'?'rc2-booking-confirmed':''} ${focusedBookingId===b.id?'booking-focused':''}`}><div className="booking-head"><h3>{s?.name||legacyServiceNames[b.service_id]||b.service_id}</h3><Status status={b.status}/></div>{b.starts_at?<div className="booking-meta"><CalendarDays size={16}/>{dateLabel(b.starts_at)} · {timeLabel(b.starts_at)} <span>·</span>{venues.find(v=>v.id===b.venue_id)?.name}</div>:<p className="small-muted">Da concordare con il coach</p>}<div className="booking-total"><span>{b.payment_mode==='in_person'?'Pagamento in palestra':b.payment_mode==='credit'?'Credito pacchetto':b.payment_mode==='none'?'Senza pagamento':'Pagamento online'}</span><b>{b.amount_cents?currency(b.amount_cents):b.status==='quoted'?'Da definire':'Gratis'}</b></div>{b.status==='authorizing'&&<p className="small-muted">La richiesta non è stata ancora inviata ad Ale. Completa l'autorizzazione della carta su Stripe entro {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='authorizing'&&<Button onClick={()=>void payBooking(b)} disabled={busy||blockUnreviewedLegal}><CreditCard size={16}/> {blockUnreviewedLegal?'PAGAMENTO NON ATTIVO':'AUTORIZZA LA CARTA'}</Button>}{b.status==='pending'&&b.payment_mode==='online'&&b.payment_status==='unpaid'&&<><p className="small-muted">Per inoltrare questa vecchia richiesta è necessaria la preautorizzazione della carta.</p><Button onClick={()=>void payBooking(b)} disabled={busy||blockUnreviewedLegal}>{blockUnreviewedLegal?'PAGAMENTO NON ATTIVO':'AUTORIZZA LA CARTA'} <CreditCard size={16}/></Button></>}{b.status==='pending'&&b.payment_status==='authorized'&&<p className="good-note"><Check size={15}/> Carta autorizzata, nessun importo incassato. La richiesta ora è visibile ad Ale, che deve confermare entro {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='pending'&&b.payment_mode!=='online'&&<p className="small-muted">Ale deve ancora approvare questa richiesta. Scadenza: {new Date(b.expires_at).toLocaleString('it-IT')}.</p>}{b.status==='processing'&&<p className="small-muted">Stripe sta completando l'operazione richiesta. L'importo non va considerato incassato finché lo stato non è confermato.</p>}{b.status==='awaiting_payment'&&<p className="small-muted">Richiesta precedente al nuovo flusso. Contatta Ale per completare la prenotazione.</p>}{b.status==='quoted'&&<p className="small-muted">Preventivo pronto. Contatta Ale per concordare l'autorizzazione dell'importo.</p>}{cancelAllowed(b)&&<Button variant="dark" className="booking-cancel-button" disabled={busy} onClick={()=>void cancelBooking(b)}>{b.payment_mode==='online'&&b.status==='confirmed'&&b.payment_status==='paid'&&b.starts_at&&new Date(b.starts_at).getTime()-Date.now()<24*3600000?'Disdici · rimborso 50%':'Disdici prenotazione'}</Button>}{b.status==='confirmed'&&b.starts_at&&!cancelAllowed(b)&&<p className="footnote">{new Date(b.starts_at)<=new Date()?'Lezione iniziata: senza disdetta non sono previsti rimborso o restituzione del credito.':b.payment_mode==='in_person'&&b.payment_status==='paid'?'Pagamento in presenza già registrato: contatta il coach per la disdetta.':'Per informazioni sulla disdetta contatta il coach.'}</p>}{refundSummary(b)&&<p className="rc2-refund-note"><Wallet size={16}/> {refundSummary(b)}</p>}</article>};
  const shareUrl=typeof window==='undefined'?'':`${window.location.origin}/?source=club&code=${promo}`;
  if(legalDocument)return <div className="rc2-legal-in-app"><button type="button" className="rc2-legal-back" onClick={()=>{setLegalDocument(null);window.scrollTo(0,0)}}><ArrowLeft size={18}/> Torna alla schermata precedente</button><LegalPage kind={legalDocument} onNavigate={kind=>{setLegalDocument(kind);window.scrollTo(0,0)}}/></div>;
  if(!ready||!supabase)return <main className="cloud-unavailable" role="alert"><Logo/><h1>Configurazione cloud non disponibile</h1><p>L'app richiede Supabase Cloud per accedere, prenotare e gestire le lezioni. Nessun dato simulato viene caricato.</p><a href="mailto:info@alecoach.online">Contatta info@alecoach.online</a></main>;
- return <div className={`app-shell ${screen==='coach'?'coach-shell':''} ${screen==='client'||screen==='coach'?'mf-root mf-live':''}`}>
+ return <><div inert={checkoutLoading} aria-busy={checkoutLoading} className={`app-shell ${screen==='coach'?'coach-shell':''} ${screen==='client'||screen==='coach'?'mf-root mf-live':''}`}>
   {connectionUnavailable&&<div className="global-offline-banner" role="alert"><span className="global-offline-banner__dot"/><div><strong>Connessione assente</strong><span>Le modifiche non sono disponibili. Controlla Internet e riprova.</span></div><button type="button" onClick={()=>{if(navigator.onLine){setIsOffline(false);void refresh()}}}>Riprova</button></div>}
   
   {Boolean(profile)&&!pushEnabled&&!pushBannerDismissed&&['available','needs-install'].includes(pushPromptState)&&<section className="push-permission-banner" aria-label="Attivazione notifiche">
@@ -1016,5 +1044,7 @@ function App(){
   <footer className="site-footer"><div><img className="rc2-footer-signature" src="/ale-coach-signature.svg" alt="By Ale Coach" width="448" height="174"/><span>NON BASTA ALLENARSI. CONTA COME LO FAI.</span></div><p>© 2026 Ale Coach · Roma Talenti e Nuovo Salario</p><p className="legal-links"><a href={legalPaths.privacy} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('privacy');window.scrollTo(0,0)}}>Privacy</a><a href={legalPaths.terms} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('termini');window.scrollTo(0,0)}}>Condizioni</a><a href={legalPaths.cookies} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('cookie');window.scrollTo(0,0)}}>Cookie</a><a href={legalPaths.withdrawal} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('recesso');window.scrollTo(0,0)}}>Recesso</a>{legal.contactEmail&&<a href={`mailto:${legal.contactEmail}?subject=Richiesta%20privacy%20Ale%20Coach`}>Diritti sui dati</a>}</p><p className="developer">Sviluppato da <a href="https://www.instagram.com/mattiacucuzza_/" target="_blank" rel="noreferrer">Mattia Cucuzza <Instagram size={13}/></a></p></footer>
   {ready&&<div className="readiness-note">{onlineReady?<><CheckCircle2 size={14}/> Servizio dati collegato</>:null}</div>}
  </div>
+ {checkoutLoading&&<div className="stripe-checkout-overlay"><section className="stripe-checkout-panel" role="status" aria-live="polite"><div className="spinner" aria-hidden="true"/><h2>Apertura pagamento sicuro</h2><p>Ti stiamo reindirizzando a Stripe. Attendi qualche istante.</p>{checkoutUrl&&<a href={checkoutUrl}>Se Stripe non si apre, continua qui</a>}</section></div>}
+ </>
 }
 export default App;

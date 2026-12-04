@@ -136,3 +136,13 @@
 .rc2-coach-signature{display:block;width:128px;height:auto;object-fit:contain;margin:12px 0 5px}
 .rc2-footer-signature{display:block;width:150px;height:auto;margin:0 auto 8px}
 @media(max-width:900px){.mf-live .site-footer{padding-bottom:calc(100px + env(safe-area-inset-bottom))}}
+
+/* Checkout: overlay blocks accidental navigation until Stripe opens. */
+.stripe-checkout-overlay{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:24px;background:rgba(20,16,18,.64);overscroll-behavior:contain;touch-action:none}
+.stripe-checkout-panel{width:min(100%,360px);padding:30px 24px;text-align:center;background:#fff;color:#241e20;border-radius:20px;box-shadow:0 16px 48px #0003;display:flex;flex-direction:column;align-items:center;gap:12px;touch-action:auto}
+.stripe-checkout-panel .spinner{width:36px;height:36px;margin:0 auto 4px;flex-shrink:0}
+.stripe-checkout-panel h2{margin:0;font-size:26px;line-height:1.1}
+.stripe-checkout-panel p{margin:0;font-size:15px;line-height:1.5;color:#675e60}
+.stripe-checkout-panel a{font-size:14px;font-weight:700;color:#aa001d;text-decoration:underline;padding:8px;touch-action:manipulation}
+.mf-root.mf-live .booking-cancel-button{width:100%;min-height:48px;margin-top:8px;background:#171717;color:#fff;border:1px solid #171717;font-size:14px;font-weight:800;justify-content:center}
+.mf-root.mf-live .booking-cancel-button:hover:not(:disabled){background:#303030;border-color:#303030}
