@@ -9,8 +9,8 @@ Deno.serve(async req=>{
  const signing=Deno.env.get('STRIPE_WEBHOOK_SECRET');
  const signature=req.headers.get('stripe-signature');
  const environment=Deno.env.get('STRIPE_ENVIRONMENT')||'test';
- const testMode=environment==='test'&&!!secret?.startsWith('sk_test_');
- const liveMode=environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&!!secret?.startsWith('sk_live_');
+ const testMode=environment==='test'&&Boolean(secret && /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(secret));
+ const liveMode=environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&Boolean(secret && /^(?:sk|rk)_live_[A-Za-z0-9]+$/.test(secret));
  if(Deno.env.get('STRIPE_PAYMENTS_ENABLED')!=='true'||(!testMode&&!liveMode)||!secret||!signing||!signature)
   return new Response('Payment integration not configured',{status:503});
  const stripe=new Stripe(secret);

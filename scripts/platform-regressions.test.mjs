@@ -518,3 +518,30 @@ test('V1: WhatsApp coach available and personal data rights via email without JS
  assert.ok(legal.includes('diritto alla portabilità'));
  assert.doesNotMatch(legal,/area personale permette di esportare/);
 });
+
+
+test('Stripe server functions accept restricted keys only in matching environments and preserve live approval',()=>{
+ for(const name of ['create-checkout','stripe-webhook','decide-booking','cancel-booking','reconcile-authorizations']){
+  const source=read('supabase/functions/'+name+'/index.ts');
+  const mode=name==='create-checkout'?'stripeEnvironment':'environment';
+  const key=['create-checkout','stripe-webhook'].includes(name)?'secret':'key';
+  for(const env of ['test','live']){
+   const line=source.split('\n').find(l=>l.includes(mode+"==='"+env+"'")&&l.includes('(?:sk|rk)'));
+   assert.ok(line,name+' '+env+' guard');
+   const start=line.indexOf(mode+"==='"+env+"'");
+   const end=line.indexOf('.test('+key+'))',start)+('.test('+key+'))').length;
+   assert.ok(end>start);
+   const expression=line.slice(start,end);
+   const accepts=new Function(mode,key,'Deno','return '+expression);
+   const mock=approved=>({env:{get:n=>n==='STRIPE_LIVE_APPROVED'?approved:undefined}});
+   for(const prefix of ['sk','rk']){
+    assert.equal(accepts(env,prefix+'_'+env+'_Synthetic123',mock('true')),true);
+    assert.equal(accepts(env,prefix+'_'+(env==='live'?'test':'live')+'_Synthetic123',mock('true')),false);
+    assert.equal(accepts(env==='live'?'test':'live',prefix+'_'+env+'_Synthetic123',mock('true')),false);
+    if(env==='live')assert.equal(accepts(env,prefix+'_live_Synthetic123',mock('false')),false);
+   }
+   for(const invalid of [undefined,'','pk_'+env+'_Synthetic123','whsec_Synthetic123','rk_'+env+'_'])assert.equal(accepts(env,invalid,mock('true')),false);
+  }
+  if(['create-checkout','stripe-webhook'].includes(name))assert.ok(source.includes('STRIPE_PAYMENTS_ENABLED'));
+ }
+});

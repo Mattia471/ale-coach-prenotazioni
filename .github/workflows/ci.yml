@@ -43,7 +43,7 @@ jobs:
           deno test --allow-env supabase/functions/_shared/trusted-origins_test.ts supabase/functions/_shared/refund-binding_test.ts
       - name: P0 Stripe refund cancellation handler (real handler, fake local Stripe and Supabase only)
         env:
-          STRIPE_SECRET_KEY: sk_test_synthetic_ci_no_real_payments
+          STRIPE_SECRET_KEY: sk_test_SyntheticCINoRealPayments123
           STRIPE_ENVIRONMENT: test
           STRIPE_PAYMENTS_ENABLED: 'true'
           STRIPE_LIVE_APPROVED: 'false'

@@ -11,8 +11,8 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return json({error:'Metodo non consentito'},405);
  const key=Deno.env.get('STRIPE_SECRET_KEY');
  const environment=Deno.env.get('STRIPE_ENVIRONMENT')||'test';
- const valid=environment==='test'&&!!key?.startsWith('sk_test_')||
-  environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&!!key?.startsWith('sk_live_');
+ const valid=environment==='test'&&Boolean(key && /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key))||
+  environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&Boolean(key && /^(?:sk|rk)_live_[A-Za-z0-9]+$/.test(key));
  if(Deno.env.get('STRIPE_PAYMENTS_ENABLED')!=='true'||!valid)
   return json({error:'Pagamenti sandbox non attivati'},503);
  try{

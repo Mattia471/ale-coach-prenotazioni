@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 const host='127.0.0.1';
 const edgePort=8000;
 const signingSecret='whsec_alecoach_local_only_synthetic';
-const key='sk_test_alecoach_local_only_not_a_real_stripe_key';
+const key='sk_test_AleCoachLocalOnlyNotARealStripeKey123';
 const pendingId='11111111-1111-4111-8111-111111111111';
 const paidId='22222222-2222-4222-8222-222222222222';
 const completedId='33333333-3333-4333-8333-333333333333';
