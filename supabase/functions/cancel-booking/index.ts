@@ -12,8 +12,8 @@ Deno.serve(async req=>{
  const key=Deno.env.get('STRIPE_SECRET_KEY');
  const environment=Deno.env.get('STRIPE_ENVIRONMENT')||'test';
  if(Deno.env.get('STRIPE_PAYMENTS_ENABLED')!=='true'||
-   !(environment==='test'&&key?.startsWith('sk_test_')||
-     environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&key?.startsWith('sk_live_')))
+   !(environment==='test'&&Boolean(key && /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key))||
+     environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&Boolean(key && /^(?:sk|rk)_live_[A-Za-z0-9]+$/.test(key))))
   return json({error:'Stripe non attivo: verifica configurazione e collaudo.'},503);
  try{
   const auth=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_ANON_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
