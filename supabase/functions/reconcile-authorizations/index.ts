@@ -16,8 +16,8 @@ Deno.serve(async req=>{
 
   const key=Deno.env.get('STRIPE_SECRET_KEY');
   const environment=Deno.env.get('STRIPE_ENVIRONMENT')||'test';
-  const valid=environment==='test'&&!!key?.startsWith('sk_test_')||
-   environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&!!key?.startsWith('sk_live_');
+  const valid=environment==='test'&&Boolean(key && /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key))||
+   environment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&Boolean(key && /^(?:sk|rk)_live_[A-Za-z0-9]+$/.test(key));
   if(!valid)return new Response('Stripe credentials unavailable',{status:503});
   const stripe=new Stripe(key);
   const now=new Date().toISOString();
