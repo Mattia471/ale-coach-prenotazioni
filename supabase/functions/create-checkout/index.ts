@@ -14,8 +14,8 @@ Deno.serve(async req=>{
   const secret=Deno.env.get('STRIPE_SECRET_KEY');
   const paymentsEnabled=Deno.env.get('STRIPE_PAYMENTS_ENABLED')==='true';
   const stripeEnvironment=Deno.env.get('STRIPE_ENVIRONMENT')||'test';
-  const testMode=stripeEnvironment==='test'&&!!secret?.startsWith('sk_test_');
-  const liveMode=stripeEnvironment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&!!secret?.startsWith('sk_live_');
+  const testMode=stripeEnvironment==='test'&&Boolean(secret && /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(secret));
+  const liveMode=stripeEnvironment==='live'&&Deno.env.get('STRIPE_LIVE_APPROVED')==='true'&&Boolean(secret && /^(?:sk|rk)_live_[A-Za-z0-9]+$/.test(secret));
   if(!paymentsEnabled||(!testMode&&!liveMode))
    return json({error:'Pagamenti non attivi: attesa configurazione Stripe e collaudo.'},503);
   const url=Deno.env.get('SUPABASE_URL')!;
