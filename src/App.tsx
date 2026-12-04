@@ -399,7 +399,7 @@ function App(){
   if(error){submitMsg(error.message,'error');return}setProfile({...profile,...patch});submitMsg('Profilo aggiornato');
  };
  const saveBooking=async()=>{
-  if(busy||checkoutAttempt.current||!profile||!selected)return;
+  if(busy||Boolean(checkoutAttempt.current)||!profile||!selected)return;
   if(!profile.virgin_member){submitMsg('Serve l’iscrizione a Virgin Active.','error');return}
   if(selected.kind!=='quote'&&(!selectedDay||selectedHour===null)){submitMsg('Seleziona giorno e orario.','error');return}
   if(selected.id==='couple'&&!bookingDetails.partner?.trim()){submitMsg('Inserisci il nome del partner.','error');return}
