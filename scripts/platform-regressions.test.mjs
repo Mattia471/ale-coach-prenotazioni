@@ -581,3 +581,13 @@ test('Disdetta cliente: azione visibile a larghezza piena senza cambiare policy'
  assert.match(app,/'Disdici · rimborso 50%':'Disdici prenotazione'/);
  assert.match(css,/\.booking-cancel-button\{width:100%;min-height:48px;[^}]*background:#171717;color:#fff/);
 });
+
+
+test('Production: testi per clienti e coach senza riferimenti tecnici di collaudo',()=>{
+ const app=read('src/App.tsx');
+ assert.match(app,/Accesso protetto alla tua area riservata/);
+ assert.doesNotMatch(app,/Login protetto da Supabase Auth|Configura Supabase per attivare|Servizio dati collegato|Supabase non configurato|dopo la verifica del webhook|Nessun dato simulato|Autorizzazioni verificate dal database in modalità reale/);
+ assert.match(app,/Edge Function returned a non-2xx status code/);
+ assert.match(app,/Operazione non riuscita\. Controlla lo stato della richiesta e riprova\./);
+ assert.match(app,/internalQa&&authMode==='signup'/);
+});
