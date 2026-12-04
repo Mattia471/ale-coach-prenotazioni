@@ -591,3 +591,21 @@ test('Production: testi per clienti e coach senza riferimenti tecnici di collaud
  assert.match(app,/Operazione non riuscita\. Controlla lo stato della richiesta e riprova\./);
  assert.match(app,/internalQa&&authMode==='signup'/);
 });
+
+
+test('Auth mobile: password manager values are submitted from native form fields',()=>{
+ const app=read('src/App.tsx');
+ assert.match(app,/<form key=\{authMode\} id=\{\x60auth-\$\{authMode\}-form\x60\} method="post"/);
+ assert.match(app,/name="email" type="email" inputMode="email"/);
+ assert.match(app,/autoComplete=\{authMode==='reset'\?'email':'username'\} defaultValue=\{authForm\.email\}/);
+ assert.match(app,/name="password" type="password" required minLength=\{8\} autoComplete=\{authMode==='signup'\?'new-password':'current-password'\} defaultValue=\{authForm\.password\}/);
+ assert.match(app,/const authenticate=async\(e:React\.FormEvent<HTMLFormElement>\)=>\{\s*e\.preventDefault\(\);[\s\S]*?const form=new FormData\(e\.currentTarget\);/);
+ assert.match(app,/email:String\(form\.get\('email'\)\?\?''\)\.trim\(\),password:String\(form\.get\('password'\)\?\?''\)/);
+ assert.match(app,/auth\.signInWithPassword\(\{email:authForm\.email,password:authForm\.password\}\)/);
+ assert.match(app,/name="new-password" type="password" autoComplete="new-password"/);
+ assert.match(app,/name="confirm-password" type="password" autoComplete="new-password"/);
+ assert.match(app,/newPassword=String\(form\.get\('new-password'\)\?\?''\)/);
+ assert.match(app,/confirmPassword=String\(form\.get\('confirm-password'\)\?\?''\)/);
+ assert.match(app,/newPassword!==confirmPassword/);
+ assert.doesNotMatch(app,/value=\{authForm\.password\}|value=\{authForm\.email\}/);
+});

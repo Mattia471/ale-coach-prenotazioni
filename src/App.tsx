@@ -132,6 +132,7 @@ function App(){
  },[message]);
  const [authMode,setAuthMode]=useState<'signin'|'signup'|'reset'>('signin');
  const [authForm,setAuthForm]=useState({name:'',phone:'',email:'',password:''});
+ const changeAuthMode=(mode:'signin'|'signup'|'reset')=>{if(mode===authMode)return;setAuthMode(mode);setAuthForm(f=>({...f,password:''}))};
  const [services,setServices]=useState<Service[]>([]);
  const [venues,setVenues]=useState<Venue[]>([]);
  const [availabilityWindows,setAvailabilityWindows]=useState<WindowRow[]>([]);
@@ -173,8 +174,6 @@ function App(){
  const [pushPromptState,setPushPromptState]=useState<'checking'|'available'|'needs-install'|'blocked'|'unsupported'>('checking');
  const [pushBusy,setPushBusy]=useState(false);
  const [passwordRecovery,setPasswordRecovery]=useState(false);
- const [newPassword,setNewPassword]=useState('');
- const [confirmPassword,setConfirmPassword]=useState('');
  const [termsOk,setTermsOk]=useState(false);
  const attrib=useRef(fromUrl());
  const pendingAction=useRef<string|null>(null);
@@ -227,7 +226,7 @@ function App(){
    if(event==='PASSWORD_RECOVERY'){
     passwordRecoveryPending.current=true;
     setPasswordRecovery(true);
-    setAuthMode('reset');
+    changeAuthMode('reset');
     setScreen('auth');
    }
    void sync(session?.user??null);
@@ -327,8 +326,11 @@ function App(){
    try{if('serviceWorker' in navigator){const registration=await navigator.serviceWorker.getRegistration();const subscription=await registration?.pushManager.getSubscription();if(subscription){if(profile)await supabase.from('push_subscriptions').delete().eq('user_id',profile.id).eq('endpoint',subscription.endpoint);await subscription.unsubscribe();}}}catch{/* Sign-out still proceeds if push is unavailable. */}
    await supabase.auth.signOut();
   }passwordRecoveryPending.current=false;setPasswordRecovery(false);setUser(null);setProfile(null);setSelectedService(null);setScreen('landing');setClientTab('home');setCoachTab('overview')};
- const completePasswordRecovery=async(e:React.FormEvent)=>{
+ const completePasswordRecovery=async(e:React.FormEvent<HTMLFormElement>)=>{
   e.preventDefault();
+  const form=new FormData(e.currentTarget);
+  const newPassword=String(form.get('new-password')??'');
+  const confirmPassword=String(form.get('confirm-password')??'');
   if(!supabase||!user){submitMsg('Link di recupero non valido o scaduto. Richiedine uno nuovo.','error');return}
   if(newPassword.length<8){submitMsg('La nuova password deve contenere almeno 8 caratteri.','error');return}
   if(newPassword!==confirmPassword){submitMsg('Le due password non coincidono.','error');return}
@@ -338,13 +340,17 @@ function App(){
    if(error)throw error;
    passwordRecoveryPending.current=false;
    setPasswordRecovery(false);
-   setNewPassword('');setConfirmPassword('');
    setScreen(profile?.role==='coach'?'coach':'client');
    submitMsg('Password aggiornata. Ora puoi utilizzare il tuo account.');
   }catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
  };
- const authenticate=async(e:React.FormEvent)=>{
-  e.preventDefault();if(!supabase){submitMsg('Registrazione temporaneamente non disponibile. Riprova più tardi.','error');return}
+ const authenticate=async(e:React.FormEvent<HTMLFormElement>)=>{
+  e.preventDefault();
+  // Read actual DOM values: password managers can fill inputs without React change events.
+  const form=new FormData(e.currentTarget);
+  const authForm={name:String(form.get('full-name')??''),phone:String(form.get('phone')??''),email:String(form.get('email')??'').trim(),password:String(form.get('password')??'')};
+  setAuthForm(f=>({...f,email:authForm.email}));
+ if(!supabase){submitMsg('Registrazione temporaneamente non disponibile. Riprova più tardi.','error');return}
   if(authMode==='signup'&&!authForm.name.trim()){submitMsg('Inserisci nome e cognome.','error');return}
   if(authMode==='signup'&&!privacyNoticeSeen){submitMsg('Leggi l’informativa privacy prima di creare il profilo.','error');return}
   if(authMode==='signup'&&blockUnreviewedLegal){submitMsg('Registrazioni non attive: informative e dati legali del titolare non ancora approvati.','error');return}
@@ -360,7 +366,7 @@ function App(){
    const {error}=await supabase.auth.signInWithPassword({email:authForm.email,password:authForm.password});if(error)throw error;
   }catch(e){submitMsg(errorText(e),'error')}finally{setBusy(false)}
  };
- const beginBooking=(s:Service)=>{if(s.id!=='single'){submitMsg('Questo servizio non è prenotabile online.','info');return}pendingAction.current=s.id;setSelectedService(s);setStep(s.kind==='free'?'when':'details');setSelectedDay('');setSelectedHour(null);setHoldUntil(null);setSelectedMode('online');setSelectedVenue('talenti');setVenuePreference('indifferente');setBookingDetails({});setTermsOk(false);setPromoInput(attrib.current.code===promo?promo:'');if(!profile){setScreen('auth');setAuthMode('signin')}};
+ const beginBooking=(s:Service)=>{if(s.id!=='single'){submitMsg('Questo servizio non è prenotabile online.','info');return}pendingAction.current=s.id;setSelectedService(s);setStep(s.kind==='free'?'when':'details');setSelectedDay('');setSelectedHour(null);setHoldUntil(null);setSelectedMode('online');setSelectedVenue('talenti');setVenuePreference('indifferente');setBookingDetails({});setTermsOk(false);setPromoInput(attrib.current.code===promo?promo:'');if(!profile){setScreen('auth');changeAuthMode('signin')}};
  const finishWizard=()=>{setSelectedService(null);setHoldUntil(null);setStep('details');setClientTab('bookings');void refresh()};
  const startStripeCheckout=()=>{
   if(busy||checkoutAttempt.current)return false;
@@ -472,7 +478,7 @@ function App(){
  };
  const buyPackage=async(p:Pack)=>{
   if(blockUnreviewedLegal){submitMsg('Acquisti non attivi: informative legali non ancora approvate.','error');return}
-  if(!profile){setScreen('auth');setAuthMode('signup');return}
+  if(!profile){setScreen('auth');changeAuthMode('signup');return}
   if(p.type==='subscription'){submitMsg('Gli abbonamenti mensili non sono acquistabili nella versione attuale.','info');return}
   if(!profile.virgin_member){submitMsg('Conferma prima l’iscrizione Virgin Active nel tuo profilo.','error');return}
   if(!supabase){submitMsg('Pagamento temporaneamente non disponibile. Riprova più tardi.','info');return}
@@ -832,11 +838,11 @@ function App(){
     </div>
    </section>}
   <header className="site-header"><div className="header-inner"><button aria-label="Vai alla home" className="logo-button" onClick={()=>{setSelectedService(null);setScreen(profile?(isCoach?'coach':'client'):'landing')}}><Logo small/></button>
-   <div className="header-actions">{profile?<><span className="greeting">{isCoach?'Ciao Ale':`Ciao, ${profile.full_name.split(' ')[0]||'atleta'}`}</span>{<button className="icon-button coach-header-bell" aria-label="Apri notifiche" onClick={()=>{if(isCoach)setCoachTab('messages');else setClientTab('messages')}}><span className="badge-icon"><Bell size={19}/>{unread>0&&<i>{unread}</i>}</span></button>}<button className="icon-button" aria-label="Esci dall'account" onClick={()=>void logout()}><LogOut size={18}/></button></>:<Button variant="outline" onClick={()=>{setScreen('auth');setAuthMode('signin')}}>Accedi <ArrowRight size={15}/></Button>}</div></div></header>
+   <div className="header-actions">{profile?<><span className="greeting">{isCoach?'Ciao Ale':`Ciao, ${profile.full_name.split(' ')[0]||'atleta'}`}</span>{<button className="icon-button coach-header-bell" aria-label="Apri notifiche" onClick={()=>{if(isCoach)setCoachTab('messages');else setClientTab('messages')}}><span className="badge-icon"><Bell size={19}/>{unread>0&&<i>{unread}</i>}</span></button>}<button className="icon-button" aria-label="Esci dall'account" onClick={()=>void logout()}><LogOut size={18}/></button></>:<Button variant="outline" onClick={()=>{setScreen('auth');changeAuthMode('signin')}}>Accedi <ArrowRight size={15}/></Button>}</div></div></header>
   {message&&<div className={`flash flash-${message.mode}`} role={message.mode==='error'?'alert':'status'}>{alertTitle(message.mode)}<span>{message.text}</span><button aria-label="Chiudi avviso" onClick={()=>setMessage(null)}><X size={16}/></button></div>}
   {booting?<div className="loading"><div className="spinner"/>Caricamento in corso...</div>:<>
   {screen==='landing'&&<main className="client-layout landing-page">
-   <section className="hero"><div className="hero-lines" aria-hidden="true">///</div><div className="eyebrow">PERSONAL TRAINING · ROMA</div><h1>NON BASTA<br/>ALLENARSI.<br/><em>CONTA COME<br/>LO FAI.</em></h1><p>Un percorso su misura, un appuntamento alla volta. Prenota i tuoi allenamenti con Alessandro Cola.</p><div className="hero-identity"><div className="avatar-mark"><CoachPhoto avatar/></div><div><div className="signature">by Ale Coach</div><span>Personal Trainer · Hyrox Academy Level One</span></div></div><Button onClick={()=>{setScreen('auth');setAuthMode('signup')}}>INIZIA IL TUO PERCORSO <ArrowRight size={18}/></Button></section>
+   <section className="hero"><div className="hero-lines" aria-hidden="true">///</div><div className="eyebrow">PERSONAL TRAINING · ROMA</div><h1>NON BASTA<br/>ALLENARSI.<br/><em>CONTA COME<br/>LO FAI.</em></h1><p>Un percorso su misura, un appuntamento alla volta. Prenota i tuoi allenamenti con Alessandro Cola.</p><div className="hero-identity"><div className="avatar-mark"><CoachPhoto avatar/></div><div><div className="signature">by Ale Coach</div><span>Personal Trainer · Hyrox Academy Level One</span></div></div><Button onClick={()=>{setScreen('auth');changeAuthMode('signup')}}>INIZIA IL TUO PERCORSO <ArrowRight size={18}/></Button></section>
    <div className="mini-locations"><MapPin size={17}/><span>Virgin Active Roma Talenti</span><b>·</b><span>Nuovo Salario</span></div><CoachIntroduction/>
    <section className="promo-panel"><div><Tag size={20}/><b>PRIMA LEZIONE, -15%</b></div><p>Usa il codice <strong>{promo}</strong> sulla prima lezione individuale a pagamento. Lo sconto viene verificato prima dell'autorizzazione.</p><button onClick={()=>{void navigator.clipboard?.writeText(promo);submitMsg('Codice copiato')}}>Copia codice <ChevronRight size={16}/></button></section>
    <section><Title eyebrow="SCEGLI IL TUO ALLENAMENTO" sub="Allenarsi bene parte dal servizio giusto.">COSTRUIAMO IL TUO PERCORSO</Title><div className="service-list">{activeServices.map(s=>{const Icon=iconByService[s.id]||Zap;return <div key={s.id} className="service-entry"><button className="service-card" onClick={()=>beginBooking(s)}><div className="service-icon"><Icon size={24}/></div><div className="service-copy"><h3>{s.name}</h3><p>{s.description}</p><small>{s.kind==='quote'?'Da concordare':`${s.duration_minutes} minuti`}</small></div><div className="service-price">{s.kind==='free'?'GRATIS':s.kind==='quote'?'SU PREVENTIVO':currency(s.price_cents)}<ChevronRight size={18}/></div></button><details className="service-details"><summary>Dettagli e regole</summary><p>{serviceRules[s.id]||s.description}</p></details></div>})}</div></section>
@@ -844,15 +850,15 @@ function App(){
    <section className="legal-strip"><ShieldCheck size={20}/><p>Lezioni riservate agli iscritti Virgin Active. Ale conferma la richiesta. Almeno 24 ore prima: rimborso pieno; più tardi: 50% online o credito Flex restituito, secondo le Condizioni.</p></section>
    {whatsappLink('Ciao Ale, vorrei informazioni sulle lezioni!')&&<a className="whatsapp-cta" href={whatsappLink('Ciao Ale, vorrei informazioni sulle lezioni!')!} target="_blank" rel="noreferrer"><MessageCircle size={17}/> Scrivi ad Ale su WhatsApp</a>}
   </main>}
-  {screen==='auth'&&<main className="client-layout auth-page">{passwordRecovery?<div className="auth-card"><div className="auth-icon"><LockKeyhole size={26}/></div><Title eyebrow="SICUREZZA ACCOUNT">IMPOSTA UNA NUOVA PASSWORD</Title><p className="auth-lead">Scegli una password di almeno 8 caratteri e confermala.</p><form className="form-stack" onSubmit={e=>void completePasswordRecovery(e)}><Labeled label="Nuova password" required><input type="password" autoComplete="new-password" required minLength={8} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></Labeled><Labeled label="Conferma nuova password" required><input type="password" autoComplete="new-password" required minLength={8} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></Labeled><Button type="submit" disabled={busy||!user||newPassword.length<8||newPassword!==confirmPassword}>{busy?'Salvataggio...':'SALVA NUOVA PASSWORD'} <Check size={17}/></Button></form><Button variant="quiet" onClick={()=>void logout()}>Esci</Button></div>:<><button className="back-link" onClick={()=>setScreen('landing')}><ArrowLeft size={17}/> Torna alla presentazione</button><div className="auth-card"><div className="auth-icon"><LockKeyhole size={26}/></div><div className="signature">il tuo spazio con Ale</div><Title eyebrow="AREA RISERVATA">{authMode==='signup'?'CREA IL TUO ACCOUNT':authMode==='reset'?'RECUPERA LA PASSWORD':'BENTORNATO!'}</Title><p className="auth-lead">{authMode==='signup'?'Prenota, segui le tue lezioni e ricevi conferme in un unico posto.':authMode==='reset'?'Inserisci la tua email per recuperare l’accesso.':'Accedi con la tua email e la tua password.'}</p>
+  {screen==='auth'&&<main className="client-layout auth-page">{passwordRecovery?<div className="auth-card"><div className="auth-icon"><LockKeyhole size={26}/></div><Title eyebrow="SICUREZZA ACCOUNT">IMPOSTA UNA NUOVA PASSWORD</Title><p className="auth-lead">Scegli una password di almeno 8 caratteri e confermala.</p><form id="auth-recovery-form" method="post" className="form-stack" onSubmit={e=>void completePasswordRecovery(e)}><Labeled label="Nuova password" required><input id="recovery-new-password" name="new-password" type="password" autoComplete="new-password" required minLength={8}/></Labeled><Labeled label="Conferma nuova password" required><input id="recovery-confirm-password" name="confirm-password" type="password" autoComplete="new-password" required minLength={8}/></Labeled><Button type="submit" disabled={busy||!user}>{busy?'Salvataggio...':'SALVA NUOVA PASSWORD'} <Check size={17}/></Button></form><Button variant="quiet" onClick={()=>void logout()}>Esci</Button></div>:<><button className="back-link" onClick={()=>setScreen('landing')}><ArrowLeft size={17}/> Torna alla presentazione</button><div className="auth-card"><div className="auth-icon"><LockKeyhole size={26}/></div><div className="signature">il tuo spazio con Ale</div><Title eyebrow="AREA RISERVATA">{authMode==='signup'?'CREA IL TUO ACCOUNT':authMode==='reset'?'RECUPERA LA PASSWORD':'BENTORNATO!'}</Title><p className="auth-lead">{authMode==='signup'?'Prenota, segui le tue lezioni e ricevi conferme in un unico posto.':authMode==='reset'?'Inserisci la tua email per recuperare l’accesso.':'Accedi con la tua email e la tua password.'}</p>
     {internalQa&&authMode==='signup'&&<p className="legal-warning">Accesso riservato agli indirizzi email autorizzati al collaudo. Il sito non è ancora aperto ai clienti finali; le informative sono in revisione. Per richiedere l’abilitazione scrivi a info@alecoach.online.</p>}
-    <form onSubmit={e=>void authenticate(e)} className="form-stack">{authMode==='signup'&&<><Labeled label="Nome e cognome" required><input required autoComplete="name" value={authForm.name} onChange={e=>setAuthForm(f=>({...f,name:e.target.value}))} placeholder="Mario Rossi"/></Labeled><Labeled label="Telefono"><input type="tel" autoComplete="tel" value={authForm.phone} onChange={e=>setAuthForm(f=>({...f,phone:e.target.value}))} placeholder="+39..."/></Labeled></>}
-    <Labeled label="Email" required><input id="auth-email" name="username" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} required autoComplete={authMode==='reset'?'email':'username'} value={authForm.email} onChange={e=>setAuthForm(f=>({...f,email:e.target.value}))} placeholder="nome@email.it"/></Labeled>{authMode!=='reset'&&<Labeled label="Password" required><input id="auth-password" name="password" type="password" required minLength={8} autoComplete={authMode==='signup'?'new-password':'current-password'} value={authForm.password} onChange={e=>setAuthForm(f=>({...f,password:e.target.value}))} placeholder="Almeno 8 caratteri"/></Labeled>}
+    <form key={authMode} id={`auth-${authMode}-form`} method="post" onSubmit={e=>void authenticate(e)} className="form-stack">{authMode==='signup'&&<><Labeled label="Nome e cognome" required><input id="register-full-name" name="full-name" required autoComplete="name" defaultValue={authForm.name} onChange={e=>setAuthForm(f=>({...f,name:e.target.value}))} placeholder="Mario Rossi"/></Labeled><Labeled label="Telefono"><input id="register-phone" name="phone" type="tel" autoComplete="tel" defaultValue={authForm.phone} onChange={e=>setAuthForm(f=>({...f,phone:e.target.value}))} placeholder="+39..."/></Labeled></>}
+    <Labeled label="Email" required><input id={`auth-${authMode}-email`} name="email" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoComplete={authMode==='reset'?'email':'username'} defaultValue={authForm.email} onChange={e=>setAuthForm(f=>({...f,email:e.target.value}))} placeholder="nome@email.it"/></Labeled>{authMode!=='reset'&&<Labeled label="Password" required><input id={authMode==='signup'?'register-password':'login-password'} name="password" type="password" required minLength={8} autoComplete={authMode==='signup'?'new-password':'current-password'} defaultValue={authForm.password} onChange={e=>setAuthForm(f=>({...f,password:e.target.value}))} placeholder="Almeno 8 caratteri"/></Labeled>}
     {authMode==='signup'&&<label className="check-row terms"><input required type="checkbox" checked={privacyNoticeSeen} onChange={e=>setPrivacyNoticeSeen(e.target.checked)}/><span>Ho preso visione dell'<a href={legalPaths.privacy} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('privacy');window.scrollTo(0,0)}}>informativa privacy</a>. Questa presa visione non costituisce consenso per finalità promozionali.</span></label>}
     {authMode==='signup'&&blockUnreviewedLegal&&<p className="legal-warning">La registrazione sarà abilitata dopo l'approvazione delle informative e dei dati legali del titolare.</p>}
     <Button type="submit" disabled={busy||!onlineReady||(authMode==='signup'&&(!privacyNoticeSeen||blockUnreviewedLegal))}>{busy?'Caricamento...':authMode==='signup'?'REGISTRATI':authMode==='reset'?'INVIA LINK':'ACCEDI'} <ArrowRight size={17}/></Button></form>
     {import.meta.env.VITE_GOOGLE_ENABLED==='true'&&!blockUnreviewedLegal&&<><div className="oauth-separator">oppure</div>{authMode!=='signup'&&<label className="check-row terms"><input type="checkbox" checked={privacyNoticeSeen} onChange={e=>setPrivacyNoticeSeen(e.target.checked)}/><span>Ho preso visione dell'<a href={legalPaths.privacy} onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setLegalDocument('privacy');window.scrollTo(0,0)}}>informativa privacy</a> prima di continuare con Google.</span></label>}<Button variant="outline" className="google-login" disabled={!privacyNoticeSeen} onClick={()=>void googleLogin()}>CONTINUA CON GOOGLE</Button></>}
-    <div className="auth-switch">{authMode==='signin'?<><button onClick={()=>setAuthMode('signup')}>Non hai un account? Registrati</button><button onClick={()=>setAuthMode('reset')}>Password dimenticata?</button></>:<button onClick={()=>setAuthMode('signin')}>Hai già un account? Accedi</button>}</div>
+    <div className="auth-switch">{authMode==='signin'?<><button onClick={()=>changeAuthMode('signup')}>Non hai un account? Registrati</button><button onClick={()=>changeAuthMode('reset')}>Password dimenticata?</button></>:<button onClick={()=>changeAuthMode('signin')}>Hai già un account? Accedi</button>}</div>
    </div><p className="security-note"><ShieldCheck size={15}/> Accesso protetto alla tua area riservata</p></>}</main>}
   {screen==='client'&&profile&&<div className="mf-workspace">
     <aside className="mf-sidebar" aria-label="Navigazione atleta">
