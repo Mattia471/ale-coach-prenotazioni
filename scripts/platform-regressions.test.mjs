@@ -545,3 +545,39 @@ test('Stripe server functions accept restricted keys only in matching environmen
   if(['create-checkout','stripe-webhook'].includes(name))assert.ok(source.includes('STRIPE_PAYMENTS_ENABLED'));
  }
 });
+
+
+test('Checkout: loading persists through Stripe navigation; errors preserve safe booking recovery',()=>{
+ const app=read('src/App.tsx');
+ const css=read('src/minimal-focus-live.css');
+ const save=app.slice(app.indexOf(' const saveBooking=async'),app.indexOf(' const coachAction=async'));
+ assert.match(save,/if\(onlineCheckout\)\{if\(!startStripeCheckout\(\)\)return\}/);
+ const checkout=save.slice(save.indexOf('   if(onlineCheckout){'),save.indexOf("   submitMsg('Richiesta inviata"));
+ assert.match(checkout,/checkoutAttempt\.current\.createdBooking=true/);
+ assert.match(checkout,/launchStripeCheckout\(checkout\.url\);\s*leavingForStripe=true;\s*return;/);
+ assert.doesNotMatch(checkout,/finishWizard\(/);
+ assert.match(save,/if\(onlineCheckout&&checkoutAttempt\.current\?\.createdBooking\)finishWizard\(\)/);
+ assert.match(save,/finally\{if\(!leavingForStripe\)\{if\(onlineCheckout\)stopStripeCheckout\(\)/);
+ assert.match(app,/if\(busy\|\|checkoutAttempt\.current\)return false/);
+ assert.match(app,/window\.addEventListener\('pageshow',restoreCheckout\)/);
+ assert.match(app,/inert=\{checkoutLoading\}/);
+ assert.match(app,/checkoutLoading&&<div className="stripe-checkout-overlay"/);
+ assert.match(app,/url\.startsWith\('https:\/\/checkout\.stripe\.com\/'\)/);
+ assert.match(app,/checkoutUrl&&<a href=\{checkoutUrl\}/);
+ assert.match(css,/\.stripe-checkout-overlay\{position:fixed;inset:0/);
+ for(const name of ['buyPackage','payBooking']){
+  const start=app.indexOf(' const '+name+'=async');
+  const body=app.slice(start,app.indexOf('\n };',start));
+  assert.match(body,/startStripeCheckout\(\)/);
+  assert.match(body,/launchStripeCheckout\(data\.url\);leavingForStripe=true/);
+  assert.match(body,/finally\{if\(!leavingForStripe\)stopStripeCheckout\(\)\}/);
+ }
+ assert.doesNotMatch(app,/Stripe ha ricevuto la tua autorizzazione di prova/);
+});
+test('Disdetta cliente: azione visibile a larghezza piena senza cambiare policy',()=>{
+ const app=read('src/App.tsx');
+ const css=read('src/minimal-focus-live.css');
+ assert.match(app,/cancelAllowed\(b\)&&<Button variant="dark" className="booking-cancel-button" disabled=\{busy\} onClick=\{\(\)=>void cancelBooking\(b\)\}/);
+ assert.match(app,/'Disdici · rimborso 50%':'Disdici prenotazione'/);
+ assert.match(css,/\.booking-cancel-button\{width:100%;min-height:48px;[^}]*background:#171717;color:#fff/);
+});
