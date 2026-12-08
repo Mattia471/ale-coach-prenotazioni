@@ -18,13 +18,16 @@ function exactHttpsOrigin(value) {
 
 export async function runCorsPreflight({
  allowedOrigin,
+ extraDeniedOrigin,
  fetchImpl=fetch
 }) {
  if(!exactHttpsOrigin(allowedOrigin)||allowedOrigin===deniedOrigin)
   throw new Error('QA_ALLOWED_ORIGIN must be one exact approved HTTPS origin (no wildcard, path or query)');
+ if(extraDeniedOrigin&&(!exactHttpsOrigin(extraDeniedOrigin)||extraDeniedOrigin===allowedOrigin))throw new Error('QA_EXTRA_DENIED_ORIGIN must be an exact distinct HTTPS origin');
+ const deniedOrigins=[...new Set([deniedOrigin,...(extraDeniedOrigin?[extraDeniedOrigin]:[])])];
  const results=[];
  for(const name of functions) {
-  for(const origin of [allowedOrigin,deniedOrigin]) {
+  for(const origin of [allowedOrigin,...deniedOrigins]) {
    const request=new URL('/functions/v1/'+name,supabaseUrl);
    const response=await fetchImpl(request,{
     method:'OPTIONS',
@@ -53,8 +56,8 @@ export async function runCorsPreflight({
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- runCorsPreflight({allowedOrigin:process.env.QA_ALLOWED_ORIGIN||''}).then(result=>{
-  console.log('PASS:',result.join(', '),'accept approved origin and deny an unrelated origin.');
+ runCorsPreflight({allowedOrigin:process.env.QA_ALLOWED_ORIGIN||'',extraDeniedOrigin:process.env.QA_EXTRA_DENIED_ORIGIN||undefined}).then(result=>{
+  console.log('PASS:',result.join(', '),'accept approved origin and reject configured denied origins.');
   console.log('This is a CORS preflight check only, not authenticated E2E booking or Stripe QA.');
  }).catch(error=>{console.error('FAIL:',error.message);process.exitCode=1;});
 }
