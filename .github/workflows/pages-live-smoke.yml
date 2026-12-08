@@ -1,13 +1,20 @@
-name: QA | Cloudflare Pages smoke (daily & manual)
+name: Production | Cloudflare Pages smoke (daily & manual)
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/pages-live-smoke.yml'
+      - 'scripts/qa-cloudflare-pages-smoke.mjs'
+      - 'scripts/qa-cors-preflight.mjs'
   schedule:
     - cron: '7 6 * * *'
 permissions:
   contents: read
 jobs:
   public-pages:
-    name: HTTPS, prelaunch headers, SPA and PWA
+    env:
+      QA_RELEASE_MODE: live
+    name: HTTPS, live indexing policy, SPA and PWA
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -25,8 +32,8 @@ jobs:
         env:
           QA_SITE_ORIGIN: https://www.alecoach.online
         run: node scripts/qa-cloudflare-pages-smoke.mjs
-  preview-cors:
-    name: Supabase CORS for the exact technical Pages URL
+  production-cors:
+    name: Supabase CORS for customer domains and denial of retired Pages host
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -34,17 +41,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify Edge preflight from technical Pages origin (OPTIONS only)
-        env:
-          QA_ALLOWED_ORIGIN: https://ale-coach-prenotazioni.pages.dev
-        run: node scripts/qa-cors-preflight.mjs
       - name: Verify Edge preflight for customer apex (OPTIONS only)
         env:
           QA_ALLOWED_ORIGIN: https://alecoach.online
+          QA_EXTRA_DENIED_ORIGIN: https://ale-coach-prenotazioni.pages.dev
         run: node scripts/qa-cors-preflight.mjs
       - name: Verify Edge preflight for customer www (OPTIONS only)
         env:
           QA_ALLOWED_ORIGIN: https://www.alecoach.online
+          QA_EXTRA_DENIED_ORIGIN: https://ale-coach-prenotazioni.pages.dev
         run: node scripts/qa-cors-preflight.mjs
 
   privacy-runtime:
