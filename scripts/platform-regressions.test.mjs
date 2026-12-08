@@ -609,3 +609,28 @@ test('Auth mobile: password manager values are submitted from native form fields
  assert.match(app,/newPassword!==confirmPassword/);
  assert.doesNotMatch(app,/value=\{authForm\.password\}|value=\{authForm\.email\}/);
 });
+
+
+test('Live smoke checks distinguish public indexing from Pages host and prelaunch',async()=>{
+ const {checkRobotsHeader}=await import('./qa-cloudflare-pages-smoke.mjs');
+ const publicHost='alecoach.online';
+ const technicalHost='ale-coach-prenotazioni.pages.dev';
+ assert.doesNotThrow(()=>checkRobotsHeader('',{host:publicHost,releaseMode:'live'}));
+ assert.throws(()=>checkRobotsHeader('noindex',{host:publicHost,releaseMode:'live'}));
+ assert.doesNotThrow(()=>checkRobotsHeader('noindex',{host:technicalHost,releaseMode:'live'}));
+ assert.throws(()=>checkRobotsHeader('',{host:technicalHost,releaseMode:'live'}));
+ assert.throws(()=>checkRobotsHeader('',{host:publicHost,releaseMode:'prelaunch'}));
+});
+test('Production CORS probe actively rejects retired technical origin',async()=>{
+ const {runCorsPreflight}=await import('./qa-cors-preflight.mjs');
+ const allowedOrigin='https://alecoach.online';
+ const extraDeniedOrigin='https://ale-coach-prenotazioni.pages.dev';
+ const origins=[];
+ const fakeFetch=async(_url,opts)=>{
+  const origin=opts.headers.Origin;origins.push(origin);
+  return origin===allowedOrigin?new Response('',{status:200,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin'}}):new Response('',{status:403});
+ };
+ assert.equal((await runCorsPreflight({allowedOrigin,extraDeniedOrigin,fetchImpl:fakeFetch})).length,3);
+ assert.equal(origins.filter(x=>x===extraDeniedOrigin).length,3);
+ await assert.rejects(runCorsPreflight({allowedOrigin,extraDeniedOrigin:allowedOrigin,fetchImpl:fakeFetch}));
+});

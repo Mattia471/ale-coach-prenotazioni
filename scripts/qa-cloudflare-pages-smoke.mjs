@@ -11,6 +11,8 @@ const allowedOrigins = new Set([
 const origin=process.env.QA_SITE_ORIGIN||'https://ale-coach-prenotazioni.pages.dev';
 if(!allowedOrigins.has(origin))throw new Error('QA_SITE_ORIGIN must be an approved ALE COACH HTTPS host');
 const host=new URL(origin).hostname;
+const releaseMode=process.env.QA_RELEASE_MODE||'prelaunch';
+if(!['prelaunch','live'].includes(releaseMode))throw new Error('QA_RELEASE_MODE must be prelaunch or live');
 const expectedSupabaseHost='mmtnzjdvvlouiwgrydlf.supabase.co';
 const timeoutMs=15000;
 async function fetchPage(path,accept='*/*'){
@@ -29,17 +31,18 @@ async function fetchPage(path,accept='*/*'){
  return res;
 }
 function report(label){console.log('PASS: '+label)}
-function checkNoIndex(res,path){
- const robots=res.headers.get('x-robots-tag')||'';
- assert.match(robots,/noindex/i,path+': prelaunch must set X-Robots-Tag noindex');
+export function checkRobotsHeader(robots,{host,releaseMode,path='/'}){
+ if(releaseMode==='prelaunch'||host.endsWith('.pages.dev'))assert.match(robots,/noindex/i,path+': private/prelaunch host must set X-Robots-Tag noindex');
+ else assert.doesNotMatch(robots,/noindex/i,path+': live customer domain must not set blanket noindex');
 }
+function checkIndexing(res,path){checkRobotsHeader(res.headers.get('x-robots-tag')||'',{host,releaseMode,path})}
 export async function runPagesSmoke(){
  const root=await fetchPage('/','text/html');
  const html=await root.text();
  assert.match(root.headers.get('content-type')||'',/text\/html/i,'Root is not HTML');
  assert.match(html,/id=["']root["']/i,'SPA root element missing');
- checkNoIndex(root,'/');
- report('Pages HTTPS serves React/Vite shell with noindex prelaunch header');
+ checkIndexing(root,'/');
+ report('Pages HTTPS serves React/Vite shell with expected indexing policy');
 
  const headers={
   'x-content-type-options':/nosniff/i,
@@ -51,14 +54,14 @@ export async function runPagesSmoke(){
   assert.match(root.headers.get(key)||'',value,'Missing security header '+key);
  report('security headers are active on the live Pages host');
 
- for(const path of ['/privacy','/termini','/cookie']){
+ for(const path of ['/privacy','/termini','/cookie','/recesso']){
   const res=await fetchPage(path,'text/html');
   const body=await res.text();
   assert.match(res.headers.get('content-type')||'',/text\/html/i,path+' not SPA HTML');
   assert.match(body,/id=["']root["']/i,path+': SPA fallback missing');
-  checkNoIndex(res,path);
+  checkIndexing(res,path);
  }
- report('SPA fallback works for privacy, terms and cookie deep links');
+ report('SPA fallback works for privacy, terms, cookie and withdrawal deep links');
 
  const jsSources=[...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)]
   .map(match=>match[1]).filter(value=>value.includes('/assets/'));
@@ -95,7 +98,7 @@ export async function runPagesSmoke(){
  report('compiled frontend bundle includes the expected Supabase project hostname');
 
  console.log('PASS: all Cloudflare static/deep-link checks passed for '+origin+'.');
- console.log('NOTE: authenticated booking, recovery email, Stripe Sandbox and mobile require other QA.');
+ console.log('NOTE: authenticated booking, recovery email, authenticated payments and mobile require other QA.');
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  runPagesSmoke().catch(error=>{console.error('FAIL:',error.message);process.exitCode=1;});
